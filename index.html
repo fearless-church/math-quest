@@ -142,6 +142,73 @@
   }
   .nav-tab.active .ws-badge { background: rgba(0,0,0,0.25); color: #fff; }
 
+  /* ===== Scratchpad ===== */
+  .notepad-btn {
+    background: linear-gradient(135deg, #fff7d6, #ffe48a) !important;
+    color: #5b3a00 !important;
+    border-color: rgba(255,200,60,0.5) !important;
+    font-weight: 800 !important;
+  }
+  .notepad-btn:hover { transform: translateY(-1px); }
+  .scratch-overlay {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(8, 14, 32, 0.92);
+    display: none; flex-direction: column;
+    backdrop-filter: blur(6px);
+  }
+  .scratch-overlay.open { display: flex; }
+  .scratch-bar {
+    display: flex; gap: 8px; padding: 10px 12px;
+    background: rgba(0,0,0,0.5);
+    align-items: center; flex-wrap: wrap;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .scratch-bar .q {
+    flex: 1 1 100%; color: #cfd9ff; font-size: 13px;
+    line-height: 1.35; max-height: 60px; overflow: auto;
+    padding: 6px 4px; opacity: 0.9;
+  }
+  .scratch-tool {
+    border: none; cursor: pointer; padding: 10px 14px;
+    border-radius: 10px; font-weight: 700; font-size: 14px;
+    background: rgba(255,255,255,0.08); color: #fff;
+    display: inline-flex; align-items: center; gap: 6px;
+    min-height: 44px;
+  }
+  .scratch-tool.active { background: var(--accent); color: #0a0e1f; }
+  .scratch-tool.danger { background: rgba(255,90,120,0.18); color: #ffb3c0; }
+  .scratch-tool.close { background: rgba(255,255,255,0.15); margin-left: auto; }
+  .scratch-swatches { display: inline-flex; gap: 6px; }
+  .swatch {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.3); cursor: pointer;
+  }
+  .swatch.active { border-color: #fff; transform: scale(1.15); }
+  .scratch-canvas-wrap {
+    flex: 1; position: relative;
+    background: #fffdf4;
+    margin: 8px; border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+  #scratch-canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    touch-action: none; cursor: crosshair;
+    /* light grid */
+    background-image:
+      linear-gradient(to right, rgba(0,0,80,0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(0,0,80,0.06) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+  .scratch-hint {
+    position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.6); color: #fff; padding: 6px 12px;
+    border-radius: 999px; font-size: 12px; pointer-events: none;
+    opacity: 0; transition: opacity 0.3s;
+  }
+  .scratch-hint.show { opacity: 1; }
+
   .worlds {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 12px; margin-top: 14px;
@@ -570,6 +637,23 @@
 
   <main id="screen"></main>
 
+  <!-- Scratchpad overlay -->
+  <div class="scratch-overlay" id="scratch-overlay" aria-hidden="true">
+    <div class="scratch-bar">
+      <div class="q" id="scratch-q"></div>
+      <button class="scratch-tool active" id="tool-pen">✏️ Pen</button>
+      <button class="scratch-tool" id="tool-eraser">🧹 Eraser</button>
+      <div class="scratch-swatches" id="scratch-swatches"></div>
+      <button class="scratch-tool" id="tool-undo">↶ Undo</button>
+      <button class="scratch-tool danger" id="tool-clear">Clear</button>
+      <button class="scratch-tool close" id="tool-close">✓ Done</button>
+    </div>
+    <div class="scratch-canvas-wrap">
+      <canvas id="scratch-canvas"></canvas>
+      <div class="scratch-hint" id="scratch-hint">Draw with your finger</div>
+    </div>
+  </div>
+
   <div class="footer">
     Aligned with California Common Core 6th grade math standards. Practice mode — questions written to match the test, not copied from it.
   </div>
@@ -835,6 +919,9 @@ const state = {
   // Weak spots: questions he's gotten wrong, keyed by question text
   // value: { q: questionObj, topic, missCount, hitCount }
   weakSpots: {},
+  // Scratchpad strokes per question, keyed by question text
+  // value: array of strokes, each stroke = { color, size, mode, points: [[x,y], ...] } at 1000x1000 normalized
+  scratchPads: {},
   // Run state
   current: null
 };
@@ -1258,6 +1345,7 @@ function renderQuestion() {
       </div>
 
       <div class="powerups" id="powerups">
+        <button class="powerup notepad-btn" id="btn-scratch">📝 Notepad${scratchHasInk(q.q)?'<span class="badge">✏️</span>':''}</button>
         <button class="powerup" data-pu="fifty" ${state.powerups.fifty<=0?'disabled':''}>✂️ 50/50 <span class="badge">${state.powerups.fifty}</span></button>
         <button class="powerup" data-pu="skip" ${state.powerups.skip<=0?'disabled':''}>⏭️ Skip <span class="badge">${state.powerups.skip}</span></button>
         <button class="powerup" data-pu="freeze" ${state.powerups.freeze<=0||c.freezeArmed?'disabled':''}>❄️ Freeze ${c.freezeArmed?'<span class="badge">ON</span>':'<span class="badge">'+state.powerups.freeze+'</span>'}</button>
@@ -1278,6 +1366,7 @@ function renderQuestion() {
   document.getElementById('btn-quit').addEventListener('click', () => {
     if (confirm('Quit this quest?')) renderHome('practice');
   });
+  document.getElementById('btn-scratch').addEventListener('click', () => openScratchpad(q.q));
 
   const choices = screen.querySelectorAll('.choice');
   choices.forEach(btn => {
@@ -2082,6 +2171,196 @@ function startSnake() {
 }
 
 /* ============================================================
+   SCRATCHPAD
+   ============================================================ */
+const SCRATCH = {
+  key: null, canvas: null, ctx: null,
+  mode: 'pen', color: '#1d2c5e', size: 4,
+  drawing: false, lastX: 0, lastY: 0,
+  currentStroke: null,
+  W: 1000, H: 1000, // normalized coordinate space for persistence
+  colors: ['#1d2c5e', '#0a0a0a', '#c0392b', '#1e8449', '#2980b9', '#8e44ad', '#d68910']
+};
+
+function scratchHasInk(qKey) {
+  const s = state.scratchPads[qKey];
+  return !!(s && s.length);
+}
+
+function openScratchpad(qKey) {
+  SCRATCH.key = qKey;
+  const overlay = document.getElementById('scratch-overlay');
+  document.getElementById('scratch-q').textContent = qKey;
+  overlay.classList.add('open');
+  overlay.setAttribute('aria-hidden', 'false');
+
+  // Build swatches if not built
+  const sw = document.getElementById('scratch-swatches');
+  if (!sw.children.length) {
+    SCRATCH.colors.forEach((col, i) => {
+      const b = document.createElement('button');
+      b.className = 'swatch' + (i === 0 ? ' active' : '');
+      b.style.background = col;
+      b.dataset.color = col;
+      b.addEventListener('click', () => {
+        SCRATCH.color = col; SCRATCH.mode = 'pen';
+        sw.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+        b.classList.add('active');
+        document.getElementById('tool-pen').classList.add('active');
+        document.getElementById('tool-eraser').classList.remove('active');
+      });
+      sw.appendChild(b);
+    });
+  }
+
+  initScratchCanvas();
+  redrawScratch();
+
+  const hint = document.getElementById('scratch-hint');
+  hint.classList.add('show');
+  clearTimeout(SCRATCH._hintT);
+  SCRATCH._hintT = setTimeout(() => hint.classList.remove('show'), 1800);
+}
+
+function closeScratchpad() {
+  const overlay = document.getElementById('scratch-overlay');
+  overlay.classList.remove('open');
+  overlay.setAttribute('aria-hidden', 'true');
+  saveState(); // persist immediately
+  // refresh notepad button (badge)
+  const btn = document.getElementById('btn-scratch');
+  if (btn && SCRATCH.key && scratchHasInk(SCRATCH.key) && !btn.querySelector('.badge')) {
+    btn.insertAdjacentHTML('beforeend', '<span class="badge">✏️</span>');
+  }
+}
+
+function initScratchCanvas() {
+  if (SCRATCH._wired) {
+    resizeScratchCanvas();
+    return;
+  }
+  const canvas = document.getElementById('scratch-canvas');
+  SCRATCH.canvas = canvas;
+  SCRATCH.ctx = canvas.getContext('2d');
+  resizeScratchCanvas();
+  window.addEventListener('resize', resizeScratchCanvas);
+
+  const getPos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const t = e.touches ? e.touches[0] : e;
+    return { x: t.clientX - r.left, y: t.clientY - r.top, w: r.width, h: r.height };
+  };
+
+  const start = (e) => {
+    e.preventDefault();
+    const p = getPos(e);
+    SCRATCH.drawing = true;
+    SCRATCH.lastX = p.x; SCRATCH.lastY = p.y;
+    SCRATCH.currentStroke = {
+      mode: SCRATCH.mode,
+      color: SCRATCH.color,
+      size: SCRATCH.size,
+      points: [[p.x / p.w * SCRATCH.W, p.y / p.h * SCRATCH.H]]
+    };
+  };
+  const move = (e) => {
+    if (!SCRATCH.drawing) return;
+    e.preventDefault();
+    const p = getPos(e);
+    drawSegment(SCRATCH.lastX, SCRATCH.lastY, p.x, p.y,
+      SCRATCH.currentStroke.color, SCRATCH.currentStroke.size, SCRATCH.currentStroke.mode);
+    SCRATCH.currentStroke.points.push([p.x / p.w * SCRATCH.W, p.y / p.h * SCRATCH.H]);
+    SCRATCH.lastX = p.x; SCRATCH.lastY = p.y;
+  };
+  const end = (e) => {
+    if (!SCRATCH.drawing) return;
+    SCRATCH.drawing = false;
+    if (SCRATCH.currentStroke && SCRATCH.currentStroke.points.length) {
+      (state.scratchPads[SCRATCH.key] = state.scratchPads[SCRATCH.key] || []).push(SCRATCH.currentStroke);
+    }
+    SCRATCH.currentStroke = null;
+  };
+
+  canvas.addEventListener('mousedown', start);
+  canvas.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', end);
+  canvas.addEventListener('touchstart', start, { passive: false });
+  canvas.addEventListener('touchmove', move, { passive: false });
+  canvas.addEventListener('touchend', end);
+  canvas.addEventListener('touchcancel', end);
+
+  document.getElementById('tool-pen').addEventListener('click', () => {
+    SCRATCH.mode = 'pen';
+    document.getElementById('tool-pen').classList.add('active');
+    document.getElementById('tool-eraser').classList.remove('active');
+  });
+  document.getElementById('tool-eraser').addEventListener('click', () => {
+    SCRATCH.mode = 'erase';
+    document.getElementById('tool-eraser').classList.add('active');
+    document.getElementById('tool-pen').classList.remove('active');
+  });
+  document.getElementById('tool-undo').addEventListener('click', () => {
+    const arr = state.scratchPads[SCRATCH.key];
+    if (arr && arr.length) { arr.pop(); redrawScratch(); }
+  });
+  document.getElementById('tool-clear').addEventListener('click', () => {
+    if ((state.scratchPads[SCRATCH.key] || []).length === 0) return;
+    if (confirm('Clear this whole page of notes?')) {
+      state.scratchPads[SCRATCH.key] = [];
+      redrawScratch();
+    }
+  });
+  document.getElementById('tool-close').addEventListener('click', closeScratchpad);
+
+  SCRATCH._wired = true;
+}
+
+function resizeScratchCanvas() {
+  const c = SCRATCH.canvas; if (!c) return;
+  const wrap = c.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  c.width = wrap.width * dpr;
+  c.height = wrap.height * dpr;
+  SCRATCH.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  SCRATCH.ctx.lineCap = 'round';
+  SCRATCH.ctx.lineJoin = 'round';
+  redrawScratch();
+}
+
+function drawSegment(x1, y1, x2, y2, color, size, mode) {
+  const ctx = SCRATCH.ctx;
+  if (mode === 'erase') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.strokeStyle = 'rgba(0,0,0,1)';
+    ctx.lineWidth = Math.max(size * 6, 24);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = size;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+}
+
+function redrawScratch() {
+  const c = SCRATCH.canvas, ctx = SCRATCH.ctx; if (!c) return;
+  const r = c.getBoundingClientRect();
+  ctx.clearRect(0, 0, c.width, c.height);
+  const strokes = state.scratchPads[SCRATCH.key] || [];
+  strokes.forEach(s => {
+    for (let i = 1; i < s.points.length; i++) {
+      const a = s.points[i - 1], b = s.points[i];
+      drawSegment(
+        a[0] / SCRATCH.W * r.width, a[1] / SCRATCH.H * r.height,
+        b[0] / SCRATCH.W * r.width, b[1] / SCRATCH.H * r.height,
+        s.color, s.size, s.mode
+      );
+    }
+  });
+}
+
+/* ============================================================
    SAVE / LOAD (localStorage)
    ============================================================ */
 const SAVE_KEY = 'mathquest_save_v1';
@@ -2105,7 +2384,8 @@ function saveState() {
       uniqueGamesPlayed: Array.from(state.uniqueGamesPlayed),
       speedFlag: state.speedFlag,
       powerups: state.powerups,
-      weakSpots: state.weakSpots
+      weakSpots: state.weakSpots,
+      scratchPads: state.scratchPads
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
   } catch (e) { /* sandboxed or storage full — silently skip */ }
@@ -2137,6 +2417,7 @@ function loadState() {
       state.powerups.freeze = Number(data.powerups.freeze) || 0;
     }
     if (data.weakSpots && typeof data.weakSpots === 'object') state.weakSpots = data.weakSpots;
+    if (data.scratchPads && typeof data.scratchPads === 'object') state.scratchPads = data.scratchPads;
     return true;
   } catch (e) { return false; }
 }
